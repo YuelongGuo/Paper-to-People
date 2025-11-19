@@ -2,36 +2,40 @@
 
 from typing import Dict, Any
 import logging
-from google_adk import Agent
+from google.adk import Agent
 
 logger = logging.getLogger(__name__)
 
 class ResultAgent:
-    """Agent responsible for translating results into simple language."""
+    """Agent responsible for translating results into simple language using Google ADK."""
     
     def __init__(self, config: Any):
         self.config = config
         
-        self.prompt_template = """
-        You are an expert at explaining complex scientific results to a general audience.
-        
-        Given the following results section from a scientific article:
-        {results_content}
-        
-        And this abstract for context:
-        {abstract}
-        
-        Please:
-        1. Identify the 3-5 most important findings
-        2. Explain each finding in simple, jargon-free language
-        3. Use everyday analogies where appropriate
-        4. Explain why each finding matters
-        5. Include simple explanations of any statistics mentioned
-        6. Summarize the overall impact of these results
-        
-        Format your response as an engaging, educational explanation suitable for 
-        a general audience with no scientific background.
-        """
+        # Create ADK Agent
+        self.agent = Agent(
+            name="result_agent",
+            description="Expert at explaining complex scientific results to a general audience",
+            model=config.result_agent.model,
+            instruction="""
+            You are an expert at explaining complex scientific results to a general audience.
+            
+            Please:
+            1. Identify the 3-5 most important findings
+            2. Explain each finding in simple, jargon-free language
+            3. Use everyday analogies where appropriate
+            4. Explain why each finding matters
+            5. Include simple explanations of any statistics mentioned
+            6. Summarize the overall impact of these results
+            
+            Format your response as an engaging, educational explanation suitable for 
+            a general audience with no scientific background.
+            """,
+            generate_content_config={
+                "temperature": config.result_agent.temperature,
+                "max_output_tokens": config.result_agent.max_tokens,
+            }
+        )
     
     def process(self, article_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -52,28 +56,41 @@ class ResultAgent:
             if not results:
                 results = self._extract_results_fallback(article_data.get("full_text", ""))
             
-            # Generate simplified explanation
-            agent = Agent(
-                model=self.config.result_agent.model,
-                temperature=self.config.result_agent.temperature
-            )
+            # Prepare content for the agent
+            content = f"""
+            Results section from a scientific article:
+            {results[:3000]}
             
-            prompt = self.prompt_template.format(
-                results_content=results[:3000],  # Limit length
-                abstract=abstract
-            )
+            Abstract for context:
+            {abstract}
             
-            response = agent.generate(prompt)
+            Please explain these research results in simple terms for a general audience.
+            """
+            
+            # Generate simplified explanation using ADK Agent
+            response = self.agent.run(content)
+            
+            # Extract response text
+            if hasattr(response, 'text'):
+                response_text = response.text
+            elif hasattr(response, 'content'):
+                response_text = str(response.content)
+            else:
+                response_text = str(response)
             
             return {
                 "type": "results",
-                "content": response,
+                "content": response_text,
                 "original_length": len(results)
             }
             
         except Exception as e:
             logger.error(f"Error in result agent: {e}")
-            raise
+            return {
+                "type": "results",
+                "content": f"Error generating results explanation: {str(e)}",
+                "original_length": 0
+            }
     
     def _extract_results_fallback(self, full_text: str) -> str:
         """

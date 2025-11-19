@@ -1,42 +1,43 @@
 """Agent for extracting and presenting research team information."""
 
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import logging
 import re
-from google_adk import Agent
+from google.adk import Agent
 from tools.search_tool import WebSearchTool
 
 logger = logging.getLogger(__name__)
 
 class TeamAgent:
-    """Agent responsible for extracting research team information."""
+    """Agent responsible for extracting research team information using Google ADK."""
     
     def __init__(self, config: Any, search_tool: Optional[WebSearchTool] = None):
         self.config = config
         self.search_tool = search_tool or WebSearchTool()
         
-        self.prompt_template = """
-        You are tasked with creating an engaging introduction to the research team
-        behind a scientific article.
-        
-        From the following article content:
-        {article_content}
-        
-        Author information found:
-        {author_info}
-        
-        Additional background on authors:
-        {author_background}
-        
-        Please create an educational introduction to the research team that:
-        1. Highlights the corresponding authors and their affiliations
-        2. Explains their expertise in accessible terms
-        3. Describes why this team is well-suited for this research
-        4. Makes the scientists relatable to a general audience
-        5. Includes any interesting background that makes them human
-        
-        Format as an engaging team introduction for general readers.
-        """
+        # Create ADK Agent
+        self.agent = Agent(
+            name="team_agent",
+            description="Expert at creating engaging introductions to research teams behind scientific articles",
+            model=config.team_agent.model,
+            instruction="""
+            You are tasked with creating an engaging introduction to the research team
+            behind a scientific article.
+            
+            Please create an educational introduction to the research team that:
+            1. Highlights the corresponding authors and their affiliations
+            2. Explains their expertise in accessible terms
+            3. Describes why this team is well-suited for this research
+            4. Makes the scientists relatable to a general audience
+            5. Includes any interesting background that makes them human
+            
+            Format as an engaging team introduction for general readers.
+            """,
+            generate_content_config={
+                "temperature": config.team_agent.temperature,
+                "max_output_tokens": config.team_agent.max_tokens,
+            }
+        )
     
     def process(self, article_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -55,30 +56,46 @@ class TeamAgent:
             # Search for author backgrounds
             author_backgrounds = self._search_author_backgrounds(authors)
             
-            # Generate team introduction
-            agent = Agent(
-                model=self.config.team_agent.model,
-                temperature=self.config.team_agent.temperature
-            )
+            # Prepare content for the agent
+            content = f"""
+            Article Content (excerpt):
+            {article_data.get("full_text", "")[:2000]}
             
-            prompt = self.prompt_template.format(
-                article_content=article_data.get("full_text", "")[:2000],
-                author_info=self._format_authors(authors),
-                author_background=author_backgrounds
-            )
+            Author information found:
+            {self._format_authors(authors)}
             
-            response = agent.generate(prompt)
+            Additional background on authors:
+            {author_backgrounds}
+            
+            Please create an engaging team introduction for this research.
+            """
+            
+            # Generate team introduction using ADK Agent
+            response = self.agent.run(content)
+            
+            # Extract response text
+            if hasattr(response, 'text'):
+                response_text = response.text
+            elif hasattr(response, 'content'):
+                response_text = str(response.content)
+            else:
+                response_text = str(response)
             
             return {
                 "type": "team",
-                "content": response,
+                "content": response_text,
                 "authors": authors,
                 "backgrounds": author_backgrounds
             }
             
         except Exception as e:
             logger.error(f"Error in team agent: {e}")
-            raise
+            return {
+                "type": "team",
+                "content": f"Error generating team introduction: {str(e)}",
+                "authors": [],
+                "backgrounds": ""
+            }
     
     def _extract_authors(self, text: str) -> List[Dict[str, str]]:
         """

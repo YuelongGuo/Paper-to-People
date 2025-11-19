@@ -1,8 +1,7 @@
 """Web search tool for gathering additional context."""
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import logging
-from google_adk import Tool
 import requests
 
 logger = logging.getLogger(__name__)

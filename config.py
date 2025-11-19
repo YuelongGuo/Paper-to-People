@@ -22,7 +22,8 @@ class SystemConfig:
     parallel_execution: bool = True
     verbose: bool = True
     
-    introduction_agent: AgentConfig = AgentConfig(temperature=0.7)
-    team_agent: AgentConfig = AgentConfig(temperature=0.5)
-    result_agent: AgentConfig = AgentConfig(temperature=0.6)
-    translation_agent: AgentConfig = AgentConfig(temperature=0.3)
+    def __post_init__(self):
+        self.introduction_agent = AgentConfig(temperature=0.7)
+        self.team_agent = AgentConfig(temperature=0.5)
+        self.result_agent = AgentConfig(temperature=0.6)
+        self.translation_agent = AgentConfig(temperature=0.3)
